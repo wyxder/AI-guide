@@ -243,13 +243,15 @@ AI-guide/
 │   ├── manifest.json                   # PWA应用清单
 │   └── icon-192.png / icon-512.png     # PWA图标
 │
-├── scripts/                            # 运维脚本
+├── scripts/                            # 运维与校验脚本
 │   ├── cleanup-demo.ts                 # Demo数据清理
 │   ├── sdk-watch.ts                    # SDK本地开发热同步
 │   ├── search-knowledge.ts             # 知识库搜索测试
+│   ├── verify-delivery.mjs             # 交付材料完整性自检（码道生成）
 │   └── verify-scenic-images.mjs        # 景点图片完整性校验
 │
 ├── doc/                                # 项目文档
+│   ├── 交付/                            # 环境复现/功能验收/架构/专业创新
 │   ├── prd/                            # 产品需求文档
 │   ├── plan/                           # 商业计划书
 │   ├── ai/                             # AI方案文档
@@ -259,6 +261,17 @@ AI-guide/
 │   ├── 鸿蒙.md                          # 鸿蒙（HarmonyOS）核心技术说明
 │   └── 鸿蒙1.md                         # Web→HarmonyOS 跨端适配方案
 │
+├── codearts_proof/                     # 华为云码道使用证明材料
+│   ├── README.md                       # 材料索引与评分点映射
+│   ├── 01-全流程覆盖度证据表.md           # 14 阶段证据链
+│   ├── 02-Prompt设计与AI交互记录.md       # Prompt 方法论与模板
+│   ├── 03-代码生成过程记录.md
+│   ├── 04-重构过程记录.md
+│   ├── 05-排错过程记录.md
+│   ├── 06-截图采集清单.md
+│   └── screenshots/                    # 截图存放（按清单采集）
+│
+├── 区域赛评分.md                        # 区域赛五维自评与提升方案
 ├── run.ps1                             # Windows一键启动脚本
 ├── drizzle.config.ts                   # Drizzle ORM配置
 ├── vercel.json                         # Vercel部署配置（含Cron）
@@ -668,6 +681,72 @@ vercel --prod
 | 每日数据归档 | `/api/notifications/cron/daily-digest` | Vercel Cron (每日01:00北京时间) | QA日志情感分析、满意度计算、数据归档 |
 | 通知测试 | `/api/notifications/test` | 手动调用 | 通知功能测试接口 |
 
+## 🧭 华为云码道（CodeArts）在项目开发中的应用总结
+
+本项目从环境搭建到部署复盘，全程使用**华为云码道（CodeArts）代码智能体**作为主要开发工具。码道不只承担片段补全，而是参与需求拆解、架构设计、代码生成、联调排错、重构优化、文档生成与交付校验。
+
+### 一、全流程覆盖
+
+| 开发阶段 | 码道承担的工作 | 主要产出 | 证据入口 |
+| :--- | :--- | :--- | :--- |
+| 环境搭建 | 一键启动脚本、环境变量模板、ORM 迁移与兜底 | `run.ps1`、`.env.example`、`drizzle.config.ts` | `doc/交付/01-环境搭建与复现指南.md` |
+| 需求与架构 | 需求分层、验收口径、五层架构与降级链路 | `doc/prd/PRD.md`、架构图 | `codearts_proof/01` |
+| 数据建模 | 6 个 Drizzle schema、迁移 SQL、种子数据 | `src/lib/db/schema/*`、`seed.ts` | `src/lib/db/migrations/` |
+| 代码生成 | 42 个 API 路由、16 个业务大屏、UI 原子组件 | `src/app/api/**`、`src/components/**` | `codearts_proof/03` |
+| 核心算法 | Hybrid RAG（0.7 语义 + 0.3 关键词）、降级嵌入 | `src/app/api/qa/chat/route.ts:99-118` | 代码锚点 |
+| AI 集成 | DeepSeek / GLM / SophNet / SiliconFlow / 魔珐星云接入 | `src/lib/{deepseek-v4,stepfun,sophnet,xingyun}` | `codearts_proof/03` |
+| 协议开放 | MCP Server 与 7 个标准工具 | `src/lib/mcp/server.ts:10-27` | `codearts_proof/03` |
+| 联调排错 | 构建失败、密钥扫描、渲染丢帧、路由异常治理 | 20 个 fix 提交 | `codearts_proof/05` |
+| 重构优化 | FM 播放内核抽取、音色预设化、渲染降载、资源 WebP 化 | 7 个 refactor/perf 提交 | `codearts_proof/04` |
+| 文档生成 | README、PRD、鸿蒙方案、作品说明、交付文档矩阵 | `doc/**`、`doc/交付/**` | `codearts_proof/01` |
+| 测试与交付 | 交付完整性自检、资源校验、知识库检索测试 | `scripts/verify-delivery.mjs` 等 | `npm run verify:delivery` |
+
+> 14 个开发阶段中 12 个为"码道主导产出"，仅自动化测试为辅助级（项目以脚本校验 + 手工验收为主），已在 `区域赛评分.md` 中如实标注并给出补强计划。
+
+### 二、Prompt 设计方法：R-C-C-A
+
+所有关键 Prompt 采用统一结构，避免"生成能编译但不可维护"的代码：
+
+| 要素 | 作用 | 示例约束 |
+| :--- | :--- | :--- |
+| **Role 角色** | 限定工程视角与仓库约定 | "熟悉 Next.js 16 App Router 与 Drizzle ORM，遵循现有目录与命名" |
+| **Context 上下文** | 提供可验证事实 | 相关文件路径、类型定义、报错日志、现有实现片段 |
+| **Constraint 约束** | 排除错误方向 | 不引入新依赖、不改对外契约、必须保留兜底逻辑 |
+| **Acceptance 验收** | 定义完成标准 | `npm run lint`、`tsc --noEmit`、curl 示例、页面观察点 |
+
+三条实践原则：
+1. **先约束后生成**：技术栈版本、目录约定、类型要求写在最前面。
+2. **先诊断后补丁**：排错先要 2–3 个根因假设与验证命令，确认后再改。
+3. **小步可回滚**：单关注点单提交，便于 `git show` 复核与回滚。
+
+### 三、证明材料
+
+完整证据链见 [`codearts_proof/`](./codearts_proof/README.md)，包含：
+
+- [全流程覆盖度证据表](./codearts_proof/01-全流程覆盖度证据表.md)：14 阶段 × 文件/提交锚点
+- [Prompt 设计与 AI 交互记录](./codearts_proof/02-Prompt设计与AI交互记录.md)：8 类模板 + 真实交互摘要
+- [代码生成过程记录](./codearts_proof/03-代码生成过程记录.md)：10 个模块的生成目标与验证方式
+- [重构过程记录](./codearts_proof/04-重构过程记录.md)：5 个重构案例（含提交哈希与增删行数）
+- [排错过程记录](./codearts_proof/05-排错过程记录.md)：9 类排错案例（现象→根因→修复→验证）
+- [截图采集清单](./codearts_proof/06-截图采集清单.md)：12 组截图任务与命名规范
+
+证据分三层可独立复核：**代码级**（`file:line`）、**提交级**（`git show <hash> --stat`）、**会话级**（Prompt 原文与截图）。
+
+### 四、交付自检
+
+```bash
+npm run verify:delivery
+```
+
+校验交付文档、证明材料、README 章节、核心模块、关键实现锚点、配置项与项目规模阈值，输出 `PASS/WARN/FAIL` 统计并以退出码阻断缺失项。
+
+### 五、边界说明
+
+- 码道之外，运行时**尚未接入华为云其他云服务**；OBS/OCR/ModelArts/CES 的融合方案与改造点见 [工程质量与技术架构说明](./doc/交付/03-工程质量与技术架构说明.md) 第 5 章（明确标注为设计态，不宣称已接入）。
+- 截图材料由参赛者按清单采集，不使用合成图，确保真实性可与会话历史交叉验证。
+
+---
+
 ### 🚀 未来规划与演进方向
 
 **🎨 1. Live2D高级口型同步（Viseme对齐）**
@@ -699,6 +778,22 @@ vercel --prod
 - 当前：MCP 7个基础工具
 - 目标：对接更多Agent平台（Coze、Dify、扣子等）
 - 技术：标准化OpenAPI + Webhook回调
+
+---
+
+## 📚 文档与交付材料索引
+
+| 类别 | 文档 | 说明 |
+| :--- | :--- | :--- |
+| 评审 | [区域赛评分.md](./区域赛评分.md) | 五维自评、全流程覆盖度、失分诊断与提升清单 |
+| 交付 | [环境搭建与复现指南](./doc/交付/01-环境搭建与复现指南.md) | 8 步复现、检查点、8 类故障处置 |
+| 交付 | [功能验收清单](./doc/交付/02-功能验收清单.md) | 6 大链路逐项验收与降级行为 |
+| 交付 | [工程质量与技术架构说明](./doc/交付/03-工程质量与技术架构说明.md) | 五层架构、稳定性设计、质量门禁、华为云融合方案 |
+| 交付 | [专业贴合与创新说明](./doc/交付/04-专业贴合与创新说明.md) | 痛点量化、竞品矩阵、落地路径、行业洞察 |
+| 证据 | [码道使用证明材料](./codearts_proof/README.md) | 全流程证据链与截图采集清单 |
+| 产品 | [PRD](./doc/prd/PRD.md) | 需求、用户画像与验收口径 |
+| 端侧 | [鸿蒙技术方案](./doc/鸿蒙.md) / [跨端适配方案](./doc/鸿蒙1.md) | HarmonyOS NEXT 方案与 WebView 壳工程 |
+| 复盘 | [评委意见与改进方案](./doc/ok/后续的改进方案.md) / [试用反馈](./doc/建议.md) | 问题归因与优先级矩阵 |
 
 ---
 
